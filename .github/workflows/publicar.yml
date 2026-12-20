@@ -1,0 +1,38 @@
+name: Publicar no Firebase
+on:
+  push:
+    branches: [main]
+    paths: ['vitrine-v*.zip']
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Abrir o zip de maior versao e separar so a pasta publica
+        run: |
+          Z=$(ls vitrine-v*.zip | sort -V | tail -1)
+          echo "Publicando $Z"
+          mkdir _zip out && unzip -oq "$Z" -d _zip
+          PUB=$(find _zip -type d -name public | head -1)
+          test -f "$PUB/index.html"
+          cp -r "$PUB" out/public
+          echo '{"hosting":{"public":"public","ignore":["firebase.json","**/.*","**/node_modules/**"],"headers":[{"source":"**/*.html","headers":[{"key":"Cache-Control","value":"no-cache"}]}]}}' > out/firebase.json
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/710991494331/locations/global/workloadIdentityPools/github/providers/vitrine
+          service_account: github-deploy@sejavitrineonline.iam.gserviceaccount.com
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Publicar (somente hosting)
+        working-directory: out
+        run: npx -y firebase-tools@14 deploy --only hosting --project sejavitrineonline --non-interactive
+      - name: Conferir se o site no ar e o do zip
+        run: |
+          sleep 5
+          curl -fsS https://sejavitrineonline.web.app/ -o live.html
+          cmp live.html out/public/index.html && echo "Site no ar confere com o zip"
